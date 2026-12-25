@@ -24,6 +24,8 @@ import androidx.compose.material.icons.filled.DeleteOutline
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -79,10 +81,13 @@ fun MemoryScreen(
     onSetAutoSpeak: (Boolean) -> Unit,
     onSetSpeechRate: (Float) -> Unit,
     onSetSpeechPitch: (Float) -> Unit,
+    onSetCustomApiKey: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     var newMemory by remember { mutableStateOf("") }
     var newTask by remember { mutableStateOf("") }
+    var apiKeyDraft by remember(settings.customApiKey) { mutableStateOf(settings.customApiKey) }
+    var showApiKey by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier
@@ -439,7 +444,102 @@ fun MemoryScreen(
                     colors = SliderDefaults.colors(thumbColor = NeuralViolet, activeTrackColor = NeuralViolet)
                 )
 
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Text(
+                    text = "PERSONAL GEMINI API KEY (OPTIONAL)",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = if (settings.customApiKey.isNotBlank()) {
+                        "Active: Using your personal key stored privately on this phone."
+                    } else {
+                        "Only needed for sideloaded APKs without Firebase config."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (settings.customApiKey.isNotBlank()) NeuralEmerald else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
+                )
+                OutlinedTextField(
+                    value = apiKeyDraft,
+                    onValueChange = { apiKeyDraft = it },
+                    placeholder = {
+                        Text(
+                            text = "Paste your Gemini API key…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    singleLine = true,
+                    visualTransformation = if (showApiKey) {
+                        androidx.compose.ui.text.input.VisualTransformation.None
+                    } else {
+                        androidx.compose.ui.text.input.PasswordVisualTransformation()
+                    },
+                    trailingIcon = {
+                        IconButton(onClick = { showApiKey = !showApiKey }) {
+                            Icon(
+                                imageVector = if (showApiKey) Icons.Filled.VisibilityOff else Icons.Filled.Visibility,
+                                contentDescription = if (showApiKey) "Hide API key" else "Show API key",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    },
+                    shape = RoundedCornerShape(14.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = NeuralCyan,
+                        unfocusedBorderColor = HudHairline,
+                        focusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainerLowest,
+                        focusedTextColor = MaterialTheme.colorScheme.onSurface,
+                        unfocusedTextColor = MaterialTheme.colorScheme.onSurface
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("custom_api_key_input")
+                )
                 Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Button(
+                        onClick = { onSetCustomApiKey(apiKeyDraft) },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = NeuralCyan,
+                            contentColor = MaterialTheme.colorScheme.onPrimary
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("save_api_key_button")
+                    ) {
+                        Text("Save Key", style = MaterialTheme.typography.labelLarge)
+                    }
+                    if (settings.customApiKey.isNotBlank()) {
+                        Button(
+                            onClick = {
+                                apiKeyDraft = ""
+                                onSetCustomApiKey("")
+                            },
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                                contentColor = MaterialTheme.colorScheme.onSurface
+                            ),
+                            modifier = Modifier
+                                .height(48.dp)
+                                .testTag("clear_api_key_button")
+                        ) {
+                            Text("Clear", style = MaterialTheme.typography.labelLarge)
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
 
                 // Live Diagnostics Readout
                 Box(
@@ -449,8 +549,13 @@ fun MemoryScreen(
                         .background(MaterialTheme.colorScheme.surfaceContainerLowest)
                         .padding(12.dp)
                 ) {
+                    val modeLabel = if (settings.customApiKey.isNotBlank()) {
+                        "Personal API Key (Direct REST)"
+                    } else {
+                        "Firebase AI (Hydrogen -> Lite failover)"
+                    }
                     Text(
-                        text = "CORE: gemini-4-hydrogen -> flash-lite failover\nBATTERY: ${telemetry.batteryPercent}% (${if (telemetry.isCharging) "Charging" else "Battery"}) · NET: ${telemetry.networkStatus}\nTORCH: ${if (telemetry.hasFlashlight) "Available" else "Unavailable"}",
+                        text = "CORE: $modeLabel\nBATTERY: ${telemetry.batteryPercent}% (${if (telemetry.isCharging) "Charging" else "Battery"}) · NET: ${telemetry.networkStatus}\nTORCH: ${if (telemetry.hasFlashlight) "Available" else "Unavailable"}",
                         style = MaterialTheme.typography.labelSmall,
                         color = NeuralEmerald
                     )

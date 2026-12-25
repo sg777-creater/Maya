@@ -233,7 +233,8 @@ private fun MayaAppShell(
                         onSetPersona = viewModel::setPersona,
                         onSetAutoSpeak = viewModel::setAutoSpeak,
                         onSetSpeechRate = viewModel::setSpeechRate,
-                        onSetSpeechPitch = viewModel::setSpeechPitch
+                        onSetSpeechPitch = viewModel::setSpeechPitch,
+                        onSetCustomApiKey = viewModel::setCustomApiKey
                     )
                 }
             }

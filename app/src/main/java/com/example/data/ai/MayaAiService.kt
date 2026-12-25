@@ -53,7 +53,9 @@ data class DeviceTelemetry(
     val hasFlashlight: Boolean
 )
 
-class MayaAiService {
+class MayaAiService(
+    private val restClient: GeminiRestClient = GeminiRestClient()
+) {
     private fun createModel(
         modelName: String,
         level: ThinkingLevel,
@@ -105,12 +107,12 @@ class MayaAiService {
         return withTimeout(FALLBACK_TIMEOUT_MS) { block(fallback) }
     }
 
-    private fun buildSystemInstruction(
+    private fun buildSystemPromptText(
         settings: MayaSettings,
         memories: List<MemoryEntity>,
         pendingTasks: List<TaskEntity>,
         telemetry: DeviceTelemetry
-    ): Content {
+    ): String {
         val now = SimpleDateFormat("EEEE, dd MMM yyyy, hh:mm a", Locale.getDefault()).format(Date())
         val memoryBlock = if (memories.isEmpty()) {
             "No saved user memories yet."
@@ -123,7 +125,7 @@ class MayaAiService {
             pendingTasks.joinToString("\n") { "- ${it.title}" }
         }
 
-        val instructions = """
+        return """
             You are Maya (MAYA OS v7), a personal voice-first AI assistant on the user's Android device.
             Persona: ${settings.persona.promptStyle}
             Language rule: ${settings.language.instruction}
@@ -161,8 +163,6 @@ class MayaAiService {
 
             Do NOT append [[ACTION:...]] for normal questions or chat. Only append it when an actual action/memory/task fits clearly.
         """.trimIndent()
-
-        return content { text(instructions) }
     }
 
     suspend fun streamChatReply(
@@ -175,7 +175,25 @@ class MayaAiService {
         telemetry: DeviceTelemetry,
         onPartialDisplay: (String) -> Unit
     ): ParsedMayaResponse {
-        val systemInstruction = buildSystemInstruction(settings, memories, pendingTasks, telemetry)
+        val systemText = buildSystemPromptText(settings, memories, pendingTasks, telemetry)
+
+        // Optional end-user personal API key mode (for sideloaded APKs without Firebase config)
+        if (settings.customApiKey.isNotBlank()) {
+            val raw = restClient.generateChatReply(
+                apiKey = settings.customApiKey,
+                systemPrompt = systemText,
+                history = history,
+                userText = userText,
+                attachedImage = attachedImage
+            )
+            val parsed = MayaActionParser.parseFinal(raw)
+            if (parsed.displayText.isNotEmpty()) {
+                onPartialDisplay(parsed.displayText)
+            }
+            return parsed
+        }
+
+        val systemInstruction = content { text(systemText) }
         val chatHistory = history
             .takeLast(14)
             .filter { it.content.isNotBlank() }
@@ -227,17 +245,26 @@ class MayaAiService {
         telemetry: DeviceTelemetry,
         onPartialText: (String) -> Unit
     ): String {
-        val systemInstruction = content {
-            text(
-                """
-                You are Maya Vision (MAYA OS v7 Optical Scanner).
-                ${settings.language.instruction}
-                Analyze the image accurately with clear structure: what you see, important details/text found, and helpful next step or answer to the user's question.
-                Device battery: ${telemetry.batteryPercent}%.
-                Known user context: ${memories.take(5).joinToString("; ") { it.content }.ifEmpty { "none" }}.
-                """.trimIndent()
+        val systemText = """
+            You are Maya Vision (MAYA OS v7 Optical Scanner).
+            ${settings.language.instruction}
+            Analyze the image accurately with clear structure: what you see, important details/text found, and helpful next step or answer to the user's question.
+            Device battery: ${telemetry.batteryPercent}%.
+            Known user context: ${memories.take(5).joinToString("; ") { it.content }.ifEmpty { "none" }}.
+        """.trimIndent()
+
+        if (settings.customApiKey.isNotBlank()) {
+            val result = restClient.generateVisionReply(
+                apiKey = settings.customApiKey,
+                systemPrompt = systemText,
+                bitmap = bitmap,
+                prompt = prompt
             )
+            if (result.isNotBlank()) onPartialText(result)
+            return result
         }
+
+        val systemInstruction = content { text(systemText) }
         val input = content {
             image(bitmap)
             text(prompt.ifBlank { "Describe everything important in this image in detail." })

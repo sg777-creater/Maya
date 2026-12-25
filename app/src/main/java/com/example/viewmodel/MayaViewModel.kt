@@ -191,10 +191,11 @@ class MayaViewModel(application: Application) : AndroidViewModel(application) {
         _coreState.value = MayaCoreState.THINKING
 
         viewModelScope.launch {
-            if (!com.example.core.isFirebaseConfigured(getApplication())) {
+            val currentSettings = settings.value
+            if (currentSettings.customApiKey.isBlank() && !com.example.core.isFirebaseConfigured(getApplication())) {
                 _streamingReply.value = ""
                 _coreState.value = MayaCoreState.ERROR
-                _statusBanner.value = "Firebase config missing: add app/google-services.json to this build and rebuild the APK."
+                _statusBanner.value = "Open Memory → Engine Config and paste your Gemini API key to activate Maya."
                 return@launch
             }
             try {
@@ -344,9 +345,9 @@ class MayaViewModel(application: Application) : AndroidViewModel(application) {
         _coreState.value = MayaCoreState.THINKING
 
         viewModelScope.launch {
-            if (!com.example.core.isFirebaseConfigured(getApplication())) {
+            if (settings.value.customApiKey.isBlank() && !com.example.core.isFirebaseConfigured(getApplication())) {
                 _visionUiState.value = VisionUiState.Error(
-                    "Firebase config missing: add app/google-services.json to this build and rebuild the APK."
+                    "Open Memory → Engine Config and paste your Gemini API key to use Maya Vision."
                 )
                 _coreState.value = MayaCoreState.ERROR
                 return@launch
@@ -453,6 +454,20 @@ class MayaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setSpeechPitch(pitch: Float) {
         viewModelScope.launch { preferences.setSpeechPitch(pitch) }
+    }
+
+    fun setCustomApiKey(apiKey: String) {
+        viewModelScope.launch {
+            preferences.setCustomApiKey(apiKey)
+            _statusBanner.value = if (apiKey.isBlank()) {
+                "Cleared personal API key (using Firebase AI)"
+            } else {
+                "Personal Gemini API key saved on device"
+            }
+            if (_coreState.value == MayaCoreState.ERROR) {
+                _coreState.value = MayaCoreState.IDLE
+            }
+        }
     }
 
     override fun onCleared() {

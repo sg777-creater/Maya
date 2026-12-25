@@ -52,7 +52,8 @@ data class MayaSettings(
     val persona: MayaPersona = MayaPersona.JARVIS_PRO,
     val autoSpeak: Boolean = true,
     val speechRate: Float = 1.02f,
-    val speechPitch: Float = 1.04f
+    val speechPitch: Float = 1.04f,
+    val customApiKey: String = ""
 )
 
 class MayaPreferences(private val context: Context) {
@@ -62,6 +63,7 @@ class MayaPreferences(private val context: Context) {
         val AUTO_SPEAK = booleanPreferencesKey("auto_speak")
         val SPEECH_RATE = floatPreferencesKey("speech_rate")
         val SPEECH_PITCH = floatPreferencesKey("speech_pitch")
+        val CUSTOM_API_KEY = stringPreferencesKey("custom_api_key")
     }
 
     val settings: Flow<MayaSettings> = context.mayaDataStore.data.map { prefs ->
@@ -76,7 +78,8 @@ class MayaPreferences(private val context: Context) {
             persona = persona,
             autoSpeak = prefs[Keys.AUTO_SPEAK] ?: true,
             speechRate = prefs[Keys.SPEECH_RATE] ?: 1.02f,
-            speechPitch = prefs[Keys.SPEECH_PITCH] ?: 1.04f
+            speechPitch = prefs[Keys.SPEECH_PITCH] ?: 1.04f,
+            customApiKey = prefs[Keys.CUSTOM_API_KEY].orEmpty()
         )
     }
 
@@ -98,5 +101,9 @@ class MayaPreferences(private val context: Context) {
 
     suspend fun setSpeechPitch(pitch: Float) {
         context.mayaDataStore.edit { it[Keys.SPEECH_PITCH] = pitch.coerceIn(0.6f, 1.6f) }
+    }
+
+    suspend fun setCustomApiKey(apiKey: String) {
+        context.mayaDataStore.edit { it[Keys.CUSTOM_API_KEY] = apiKey.trim() }
     }
 }
