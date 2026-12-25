@@ -103,15 +103,23 @@ jobs:
       - name: Ensure google-services.json is present
         shell: bash
         env:
-          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON_SECRET: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON_VAR: ${{ vars.GOOGLE_SERVICES_JSON }}
         run: |
+          mkdir -p app
           if [ ! -f app/google-services.json ]; then
-            if [ -n "$GOOGLE_SERVICES_JSON" ]; then
-              printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
-              echo "Restored app/google-services.json from GitHub Secret GOOGLE_SERVICES_JSON"
+            RAW_JSON="${GOOGLE_SERVICES_JSON_SECRET:-$GOOGLE_SERVICES_JSON_VAR}"
+            if [ -n "$RAW_JSON" ]; then
+              printf '%s' "$RAW_JSON" > app/google-services.json
+              if python3 -m json.tool app/google-services.json > /dev/null 2>&1; then
+                echo "Restored and validated app/google-services.json"
+              else
+                echo "ERROR: GOOGLE_SERVICES_JSON is not valid JSON. Please check your pasted text."
+                exit 1
+              fi
             else
               echo "ERROR: app/google-services.json is missing!"
-              echo "Please commit app/google-services.json to this repo OR add its JSON content as a GitHub Secret named GOOGLE_SERVICES_JSON."
+              echo "Add it in repo at app/google-services.json OR save it as GitHub Secret/Variable GOOGLE_SERVICES_JSON."
               exit 1
             fi
           else
