@@ -108,22 +108,53 @@ jobs:
         run: |
           mkdir -p app
           if [ ! -f app/google-services.json ]; then
+            FOUND_GS="$(find . -maxdepth 4 -iname 'google-services*.json' -not -path './.git/*' 2>/dev/null | head -n 1 || true)"
+            if [ -n "$FOUND_GS" ]; then
+              cp "$FOUND_GS" app/google-services.json
+              echo "Copied $FOUND_GS -> app/google-services.json"
+            fi
+          fi
+
+          if [ ! -f app/google-services.json ]; then
             RAW_JSON="${GOOGLE_SERVICES_JSON_SECRET:-$GOOGLE_SERVICES_JSON_VAR}"
+            if [ -n "$GOOGLE_SERVICES_JSON_SECRET" ]; then
+              echo "GOOGLE_SERVICES_JSON Secret: SET"
+            else
+              echo "GOOGLE_SERVICES_JSON Secret: EMPTY"
+            fi
+            if [ -n "$GOOGLE_SERVICES_JSON_VAR" ]; then
+              echo "GOOGLE_SERVICES_JSON Variable: SET"
+            else
+              echo "GOOGLE_SERVICES_JSON Variable: EMPTY"
+            fi
+
             if [ -n "$RAW_JSON" ]; then
-              printf '%s' "$RAW_JSON" > app/google-services.json
-              if python3 -m json.tool app/google-services.json > /dev/null 2>&1; then
-                echo "Restored and validated app/google-services.json"
+              printf '%s' "$RAW_JSON" > /tmp/gs_raw.txt
+              if python3 -m json.tool /tmp/gs_raw.txt > app/google-services.json 2>/dev/null; then
+                echo "Restored and validated app/google-services.json from raw JSON"
+              elif tr -d '\r\n ' < /tmp/gs_raw.txt | base64 -d > /tmp/gs_dec.json 2>/dev/null && python3 -m json.tool /tmp/gs_dec.json > app/google-services.json 2>/dev/null; then
+                echo "Restored and validated app/google-services.json from base64"
               else
-                echo "ERROR: GOOGLE_SERVICES_JSON is not valid JSON. Please check your pasted text."
+                echo "ERROR: GOOGLE_SERVICES_JSON was found, but is neither valid JSON nor valid base64 JSON."
+                rm -f /tmp/gs_raw.txt /tmp/gs_dec.json app/google-services.json
                 exit 1
               fi
+              rm -f /tmp/gs_raw.txt /tmp/gs_dec.json
             else
-              echo "ERROR: app/google-services.json is missing!"
-              echo "Add it in repo at app/google-services.json OR save it as GitHub Secret/Variable GOOGLE_SERVICES_JSON."
+              echo "ERROR: app/google-services.json is missing from the repo AND GOOGLE_SERVICES_JSON Secret/Variable is empty."
+              echo "Files in repo root:"
+              ls -1a || true
+              echo "Files in app/:"
+              ls -1a app || true
               exit 1
             fi
           else
-            echo "Found app/google-services.json in repository."
+            if python3 -m json.tool app/google-services.json > /dev/null 2>&1; then
+              echo "Verified valid app/google-services.json in repository."
+            else
+              echo "ERROR: app/google-services.json exists in repo but is not valid JSON."
+              exit 1
+            fi
           fi
 
       - name: Verify Gradle & build Debug APK
