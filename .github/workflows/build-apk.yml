@@ -73,6 +73,8 @@ jobs:
 
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '9.3.1'
 
       - name: Restore debug keystore
         shell: bash
@@ -101,9 +103,15 @@ jobs:
       - name: Verify Gradle & build Debug APK
         shell: bash
         run: |
-          chmod +x ./gradlew
           echo "ANDROID_HOME=$ANDROID_HOME"
-          ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          if [ -f ./gradlew ]; then
+            chmod +x ./gradlew
+            ./gradlew :app:assembleDebug --no-daemon --stacktrace
+          else
+            echo "gradlew not found in repo; using Gradle installed by setup-gradle"
+            gradle --version
+            gradle :app:assembleDebug --no-daemon --stacktrace
+          fi
 
       - name: Prepare APK filename
         run: cp app/build/outputs/apk/debug/app-debug.apk Maya-AI-debug.apk
