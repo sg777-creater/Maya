@@ -16,8 +16,21 @@ private const val DEBUG_STORE_PREFIX = "com.google.firebase.appcheck.debug.store
 private const val DEBUG_SECRET_KEY = "com.google.firebase.appcheck.debug.DEBUG_SECRET"
 private const val RECAPTCHA_SITE_KEY_RES = "recaptcha_site_key"
 
+fun isFirebaseConfigured(context: Context): Boolean {
+    val appIdRes = context.resources.getIdentifier("google_app_id", "string", context.packageName)
+    return appIdRes != 0 && context.getString(appIdRes).isNotBlank()
+}
+
 fun configureAppCheck(context: Context, intent: Intent?) {
     try {
+        if (!isFirebaseConfigured(context)) {
+            Log.e(
+                TAG,
+                "Missing google_app_id resource: app/google-services.json was not bundled in this APK build."
+            )
+            return
+        }
+
         if (FirebaseApp.getApps(context).isEmpty()) {
             FirebaseApp.initializeApp(context)
         }

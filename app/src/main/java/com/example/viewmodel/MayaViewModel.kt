@@ -191,6 +191,12 @@ class MayaViewModel(application: Application) : AndroidViewModel(application) {
         _coreState.value = MayaCoreState.THINKING
 
         viewModelScope.launch {
+            if (!com.example.core.isFirebaseConfigured(getApplication())) {
+                _streamingReply.value = ""
+                _coreState.value = MayaCoreState.ERROR
+                _statusBanner.value = "Firebase config missing: add app/google-services.json to this build and rebuild the APK."
+                return@launch
+            }
             try {
                 val bitmap: Bitmap? = if (attachedImageUri != null) {
                     withContext(Dispatchers.IO) {
@@ -338,6 +344,13 @@ class MayaViewModel(application: Application) : AndroidViewModel(application) {
         _coreState.value = MayaCoreState.THINKING
 
         viewModelScope.launch {
+            if (!com.example.core.isFirebaseConfigured(getApplication())) {
+                _visionUiState.value = VisionUiState.Error(
+                    "Firebase config missing: add app/google-services.json to this build and rebuild the APK."
+                )
+                _coreState.value = MayaCoreState.ERROR
+                return@launch
+            }
             try {
                 val bitmap = withContext(Dispatchers.IO) {
                     ImageUtils.decodeScaledBitmap(getApplication(), uri, maxDimension = 1024)

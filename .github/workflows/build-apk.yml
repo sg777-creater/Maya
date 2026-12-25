@@ -100,6 +100,24 @@ jobs:
             echo "Generated temporary CI debug.keystore"
           fi
 
+      - name: Ensure google-services.json is present
+        shell: bash
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        run: |
+          if [ ! -f app/google-services.json ]; then
+            if [ -n "$GOOGLE_SERVICES_JSON" ]; then
+              printf '%s' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+              echo "Restored app/google-services.json from GitHub Secret GOOGLE_SERVICES_JSON"
+            else
+              echo "ERROR: app/google-services.json is missing!"
+              echo "Please commit app/google-services.json to this repo OR add its JSON content as a GitHub Secret named GOOGLE_SERVICES_JSON."
+              exit 1
+            fi
+          else
+            echo "Found app/google-services.json in repository."
+          fi
+
       - name: Verify Gradle & build Debug APK
         shell: bash
         run: |

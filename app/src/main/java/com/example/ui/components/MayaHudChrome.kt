@@ -234,7 +234,7 @@ fun MayaFloatingBottomNav(
             .padding(horizontal = 16.dp, vertical = 10.dp)
     ) {
         Surface(
-            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.94f),
+            color = MaterialTheme.colorScheme.surfaceContainer.copy(alpha = 0.98f),
             border = BorderStroke(1.dp, HudHairline),
             shape = RoundedCornerShape(26.dp),
             tonalElevation = 8.dp,
