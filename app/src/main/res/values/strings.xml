@@ -1,0 +1,57 @@
+<resources>
+    <string name="app_name">Maya AI</string>
+    <string name="maya_os_badge">MAYA OS v7</string>
+    <string name="tab_core">Core</string>
+    <string name="tab_chat">Chat</string>
+    <string name="tab_vision">Vision</string>
+    <string name="tab_memory">Memory</string>
+
+    <string name="status_online">ONLINE</string>
+    <string name="status_listening">LISTENING</string>
+    <string name="status_thinking">THINKING</string>
+    <string name="status_speaking">SPEAKING</string>
+    <string name="status_acting">EXECUTING</string>
+    <string name="status_error">ERROR</string>
+
+    <string name="greeting_subtitle">Neural Engine Active · Ready for commands</string>
+    <string name="tap_to_speak">Tap orb to speak</string>
+    <string name="tap_to_stop">Listening... tap to send</string>
+    <string name="mic_permission_needed">Microphone permission needed for Voice Engine</string>
+    <string name="grant_permission">Grant Mic</string>
+
+    <string name="chat_placeholder">Ask Maya anything or command…</string>
+    <string name="chat_empty_title">Neural Link Established</string>
+    <string name="chat_empty_body">Ask Maya in Hinglish, Hindi, or English. Say \"open YouTube\", \"set alarm 7 AM\", \"remember my name\", or attach an image.</string>
+    <string name="clear_chat">Clear chat</string>
+
+    <string name="vision_title">Maya Vision</string>
+    <string name="vision_subtitle">Multimodal Optical Scanner</string>
+    <string name="pick_gallery">Gallery</string>
+    <string name="capture_camera">Camera</string>
+    <string name="vision_prompt_hint">Ask about this image…</string>
+    <string name="analyze_image">Scan &amp; Analyze</string>
+    <string name="vision_empty_title">No Optical Input Loaded</string>
+    <string name="vision_empty_body">Pick a photo or capture from camera to analyze text, objects, code, or scenes in Hinglish or English.</string>
+
+    <string name="memory_title">Memory Core</string>
+    <string name="memory_subtitle">Persistent Context &amp; Neural Engine</string>
+    <string name="section_memories">Learned Facts</string>
+    <string name="section_tasks">Active Tasks</string>
+    <string name="section_engine">Engine Config</string>
+    <string name="add_memory">Add Memory</string>
+    <string name="add_task">Add Task</string>
+    <string name="memory_empty">Maya has no saved memories yet. Tell Maya \"remember that…\" in chat or add one manually.</string>
+    <string name="task_empty">All tasks clear. Ask Maya to add a task or create one below.</string>
+
+    <string name="cd_maya_avatar">Maya AI holographic core avatar</string>
+    <string name="cd_hud_banner">Maya neural HUD backdrop</string>
+    <string name="cd_mic_button">Activate Maya Voice Engine</string>
+    <string name="cd_send_message">Send message to Maya</string>
+    <string name="cd_attach_image">Attach image to chat</string>
+    <string name="cd_toggle_voice">Toggle spoken replies</string>
+    <string name="cd_speak_message">Read message aloud</string>
+    <string name="cd_copy_message">Copy message text</string>
+    <string name="cd_delete_item">Delete item</string>
+    <string name="cd_stop_speaking">Stop speaking</string>
+    <string name="cd_remove_image">Remove attached image</string>
+</resources>

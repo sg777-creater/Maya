@@ -1,0 +1,6 @@
+{
+  "name": "Maya AI",
+  "description": "Voice-first JARVIS-style personal AI assistant with Hinglish/English chat, vision analysis, memory core, and smart Android actions.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
