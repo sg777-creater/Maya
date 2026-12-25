@@ -21,11 +21,17 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.DeleteOutline
+import android.content.Intent
+import android.provider.Settings
+import androidx.compose.material.icons.filled.BatterySaver
+import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.ui.platform.LocalContext
+import com.example.data.preferences.MayaVoicePreset
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
@@ -70,6 +76,7 @@ fun MemoryScreen(
     memories: List<MemoryEntity>,
     tasks: List<TaskEntity>,
     settings: MayaSettings,
+    selectedVoiceLabel: String,
     telemetry: DeviceTelemetry,
     onAddMemory: (String, String) -> Unit,
     onDeleteMemory: (Long) -> Unit,
@@ -78,12 +85,15 @@ fun MemoryScreen(
     onDeleteTask: (Long) -> Unit,
     onSetLanguage: (MayaLanguage) -> Unit,
     onSetPersona: (MayaPersona) -> Unit,
+    onSetVoicePreset: (MayaVoicePreset) -> Unit,
+    onSetWakeWordEnabled: (Boolean) -> Unit,
     onSetAutoSpeak: (Boolean) -> Unit,
     onSetSpeechRate: (Float) -> Unit,
     onSetSpeechPitch: (Float) -> Unit,
     onSetCustomApiKey: (String) -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
     var newMemory by remember { mutableStateOf("") }
     var newTask by remember { mutableStateOf("") }
     var apiKeyDraft by remember(settings.customApiKey) { mutableStateOf(settings.customApiKey) }
@@ -443,6 +453,112 @@ fun MemoryScreen(
                     valueRange = 0.7f..1.4f,
                     colors = SliderDefaults.colors(thumbColor = NeuralViolet, activeTrackColor = NeuralViolet)
                 )
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Text(
+                    text = "VOICE TONE PRESET",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Text(
+                    text = "Active engine voice: $selectedVoiceLabel",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = NeuralEmerald,
+                    modifier = Modifier.padding(top = 2.dp, bottom = 8.dp)
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    MayaVoicePreset.entries.forEach { preset ->
+                        val selected = preset == settings.voicePreset
+                        Surface(
+                            color = if (selected) NeuralCyan.copy(alpha = 0.14f) else MaterialTheme.colorScheme.surfaceContainerHigh,
+                            border = BorderStroke(1.dp, if (selected) NeuralCyan else HudHairline),
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onSetVoicePreset(preset) }
+                        ) {
+                            Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+                                Text(
+                                    text = preset.displayName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = if (selected) NeuralCyan else MaterialTheme.colorScheme.onSurface,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Text(
+                                    text = preset.tagline,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(14.dp))
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Hearing,
+                        contentDescription = null,
+                        tint = if (settings.wakeWordEnabled) NeuralCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "Wake Word (\"Maya\")",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = "Listen in background on home screen & screen off",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = settings.wakeWordEnabled,
+                        onCheckedChange = onSetWakeWordEnabled,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                            checkedTrackColor = NeuralCyan
+                        ),
+                        modifier = Modifier.testTag("memory_wake_word_switch")
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Button(
+                    onClick = {
+                        try {
+                            context.startActivity(
+                                Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                }
+                            )
+                        } catch (_: Exception) {
+                        }
+                    },
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = MaterialTheme.colorScheme.surfaceContainerHigh,
+                        contentColor = MaterialTheme.colorScheme.primary
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("battery_optimization_button")
+                ) {
+                    Icon(Icons.Filled.BatterySaver, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Allow Background Battery Access", style = MaterialTheme.typography.labelLarge)
+                }
 
                 Spacer(modifier = Modifier.height(14.dp))
 

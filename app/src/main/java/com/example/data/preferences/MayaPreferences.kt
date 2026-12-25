@@ -47,12 +47,40 @@ enum class MayaPersona(val displayName: String, val tagline: String, val promptS
     )
 }
 
+enum class MayaVoicePreset(
+    val displayName: String,
+    val tagline: String,
+    val defaultRate: Float,
+    val defaultPitch: Float
+) {
+    SWEET_MAYA(
+        displayName = "Sweet Maya",
+        tagline = "Clear, gentle, friendly natural voice",
+        defaultRate = 0.96f,
+        defaultPitch = 1.12f
+    ),
+    WARM_SOFT(
+        displayName = "Warm Soft",
+        tagline = "Calm, soothing companion tone",
+        defaultRate = 0.90f,
+        defaultPitch = 1.06f
+    ),
+    CRISP_PRO(
+        displayName = "JARVIS Crisp",
+        tagline = "Fast, sharp assistant cadence",
+        defaultRate = 1.06f,
+        defaultPitch = 0.98f
+    )
+}
+
 data class MayaSettings(
     val language: MayaLanguage = MayaLanguage.HINGLISH,
     val persona: MayaPersona = MayaPersona.JARVIS_PRO,
     val autoSpeak: Boolean = true,
-    val speechRate: Float = 1.02f,
-    val speechPitch: Float = 1.04f,
+    val speechRate: Float = 0.96f,
+    val speechPitch: Float = 1.12f,
+    val voicePreset: MayaVoicePreset = MayaVoicePreset.SWEET_MAYA,
+    val wakeWordEnabled: Boolean = false,
     val customApiKey: String = ""
 )
 
@@ -63,6 +91,8 @@ class MayaPreferences(private val context: Context) {
         val AUTO_SPEAK = booleanPreferencesKey("auto_speak")
         val SPEECH_RATE = floatPreferencesKey("speech_rate")
         val SPEECH_PITCH = floatPreferencesKey("speech_pitch")
+        val VOICE_PRESET = stringPreferencesKey("voice_preset")
+        val WAKE_WORD_ENABLED = booleanPreferencesKey("wake_word_enabled")
         val CUSTOM_API_KEY = stringPreferencesKey("custom_api_key")
     }
 
@@ -73,12 +103,17 @@ class MayaPreferences(private val context: Context) {
         val persona = prefs[Keys.PERSONA]
             ?.let { name -> MayaPersona.entries.find { it.name == name } }
             ?: MayaPersona.JARVIS_PRO
+        val voicePreset = prefs[Keys.VOICE_PRESET]
+            ?.let { name -> MayaVoicePreset.entries.find { it.name == name } }
+            ?: MayaVoicePreset.SWEET_MAYA
         MayaSettings(
             language = language,
             persona = persona,
             autoSpeak = prefs[Keys.AUTO_SPEAK] ?: true,
-            speechRate = prefs[Keys.SPEECH_RATE] ?: 1.02f,
-            speechPitch = prefs[Keys.SPEECH_PITCH] ?: 1.04f,
+            speechRate = prefs[Keys.SPEECH_RATE] ?: voicePreset.defaultRate,
+            speechPitch = prefs[Keys.SPEECH_PITCH] ?: voicePreset.defaultPitch,
+            voicePreset = voicePreset,
+            wakeWordEnabled = prefs[Keys.WAKE_WORD_ENABLED] ?: false,
             customApiKey = prefs[Keys.CUSTOM_API_KEY].orEmpty()
         )
     }
@@ -101,6 +136,18 @@ class MayaPreferences(private val context: Context) {
 
     suspend fun setSpeechPitch(pitch: Float) {
         context.mayaDataStore.edit { it[Keys.SPEECH_PITCH] = pitch.coerceIn(0.6f, 1.6f) }
+    }
+
+    suspend fun setVoicePreset(preset: MayaVoicePreset) {
+        context.mayaDataStore.edit {
+            it[Keys.VOICE_PRESET] = preset.name
+            it[Keys.SPEECH_RATE] = preset.defaultRate
+            it[Keys.SPEECH_PITCH] = preset.defaultPitch
+        }
+    }
+
+    suspend fun setWakeWordEnabled(enabled: Boolean) {
+        context.mayaDataStore.edit { it[Keys.WAKE_WORD_ENABLED] = enabled }
     }
 
     suspend fun setCustomApiKey(apiKey: String) {

@@ -17,12 +17,17 @@ import com.example.data.preferences.MayaLanguage
 import com.example.data.preferences.MayaPersona
 import com.example.data.preferences.MayaPreferences
 import com.example.data.preferences.MayaSettings
+import com.example.data.preferences.MayaVoicePreset
 import com.example.system.DeviceControlManager
 import com.example.system.ImageUtils
 import com.example.system.MayaVoiceEngine
+import com.example.system.MayaWakeService
+import android.speech.SpeechRecognizer
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.TimeoutCancellationException
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -61,14 +66,33 @@ class MayaViewModel(application: Application) : AndroidViewModel(application) {
     private val preferences = MayaPreferences(application)
     private val deviceControl = DeviceControlManager(application)
 
+    private var liveRelistenJob: Job? = null
+
     private val voiceEngine = MayaVoiceEngine(
         context = application,
         onSpeechResult = { transcript ->
-            sendMessage(transcript, attachedImageUri = null, fromVoice = true)
+            val fromLive = _isLiveTalkActive.value
+            sendMessage(transcript, attachedImageUri = null, fromVoice = true, isLiveTurn = fromLive)
         },
-        onSpeechError = { errMsg ->
-            _statusBanner.value = errMsg
-            _coreState.value = MayaCoreState.ERROR
+        onSpeechError = { errMsg, code ->
+            if (_isLiveTalkActive.value && (
+                code == SpeechRecognizer.ERROR_NO_MATCH ||
+                    code == SpeechRecognizer.ERROR_SPEECH_TIMEOUT ||
+                    code == SpeechRecognizer.ERROR_RECOGNIZER_BUSY
+                )
+            ) {
+                scheduleLiveRelisten(delayMs = if (code == SpeechRecognizer.ERROR_RECOGNIZER_BUSY) 1200L else 450L)
+            } else {
+                _statusBanner.value = errMsg
+                _coreState.value = MayaCoreState.ERROR
+            }
+        },
+        onSpeakingFinished = {
+            if (_isLiveTalkActive.value) {
+                scheduleLiveRelisten(delayMs = 420L)
+            } else if (_coreState.value == MayaCoreState.SPEAKING) {
+                _coreState.value = MayaCoreState.IDLE
+            }
         }
     )
 
@@ -88,6 +112,13 @@ class MayaViewModel(application: Application) : AndroidViewModel(application) {
     val isSpeaking: StateFlow<Boolean> = voiceEngine.isSpeaking
     val partialTranscript: StateFlow<String> = voiceEngine.partialTranscript
     val rmsLevel: StateFlow<Float> = voiceEngine.rmsLevel
+    val selectedVoiceLabel: StateFlow<String> = voiceEngine.selectedVoiceLabel
+
+    private val _isLiveTalkActive = MutableStateFlow(false)
+    val isLiveTalkActive: StateFlow<Boolean> = _isLiveTalkActive.asStateFlow()
+
+    private val _liveTalkTurns = MutableStateFlow(0)
+    val liveTalkTurns: StateFlow<Int> = _liveTalkTurns.asStateFlow()
 
     private val _coreState = MutableStateFlow(MayaCoreState.IDLE)
     val coreState: StateFlow<MayaCoreState> = _coreState.asStateFlow()
@@ -148,27 +179,81 @@ class MayaViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    private fun scheduleLiveRelisten(delayMs: Long = 450L) {
+        liveRelistenJob?.cancel()
+        liveRelistenJob = viewModelScope.launch {
+            delay(delayMs)
+            if (_isLiveTalkActive.value && !_coreState.value.let { it == MayaCoreState.THINKING || it == MayaCoreState.SPEAKING }) {
+                startVoiceListening()
+            }
+        }
+    }
+
+    fun startLiveTalk(withGreeting: Boolean = true) {
+        liveRelistenJob?.cancel()
+        _statusBanner.value = null
+        _isLiveTalkActive.value = true
+        _liveTalkTurns.value = 0
+        MayaWakeService.pause(getApplication())
+        voiceEngine.playWakeChime()
+        if (withGreeting) {
+            val greeting = when (settings.value.language) {
+                MayaLanguage.HINDI -> "जी, बोलो, मैं सुन रही हूँ!"
+                MayaLanguage.ENGLISH -> "Hi! I'm listening, go ahead."
+                MayaLanguage.HINGLISH -> "Ji bolo, main sun rahi hoon!"
+            }
+            _latestReply.value = greeting
+            speakText(greeting)
+        } else {
+            startVoiceListening()
+        }
+    }
+
+    fun stopLiveTalk() {
+        liveRelistenJob?.cancel()
+        _isLiveTalkActive.value = false
+        voiceEngine.stopListening()
+        voiceEngine.stopSpeaking()
+        _coreState.value = MayaCoreState.IDLE
+        if (settings.value.wakeWordEnabled) {
+            MayaWakeService.resume(getApplication())
+        }
+    }
+
+    fun toggleLiveTalk() {
+        if (_isLiveTalkActive.value) stopLiveTalk() else startLiveTalk(withGreeting = true)
+    }
+
+    fun handleWakeTrigger() {
+        startLiveTalk(withGreeting = true)
+    }
+
     fun startVoiceListening() {
         _statusBanner.value = null
+        MayaWakeService.pause(getApplication())
         val locale = settings.value.language.speechLocale
         voiceEngine.startListening(localeTag = locale)
     }
 
     fun stopVoiceListening() {
+        liveRelistenJob?.cancel()
         voiceEngine.stopListening()
     }
 
     fun stopSpeaking() {
+        liveRelistenJob?.cancel()
         voiceEngine.stopSpeaking()
     }
 
     fun speakText(text: String) {
         val current = settings.value
+        val preferFemale = current.voicePreset != MayaVoicePreset.CRISP_PRO
         voiceEngine.speak(
             text = text,
             localeTag = current.language.speechLocale,
             speechRate = current.speechRate,
-            pitch = current.speechPitch
+            pitch = current.speechPitch,
+            preferFemale = preferFemale
         )
     }
 
@@ -179,10 +264,14 @@ class MayaViewModel(application: Application) : AndroidViewModel(application) {
     fun sendMessage(
         rawText: String,
         attachedImageUri: Uri? = _pendingChatImageUri.value,
-        fromVoice: Boolean = false
+        fromVoice: Boolean = false,
+        isLiveTurn: Boolean = false
     ) {
         val text = rawText.trim()
         if (text.isEmpty() && attachedImageUri == null) return
+        if (isLiveTurn) {
+            _liveTalkTurns.value += 1
+        }
 
         _pendingChatImageUri.value = null
         _statusBanner.value = null
@@ -278,7 +367,7 @@ class MayaViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 )
 
-                if (currentSettings.autoSpeak && (fromVoice || action != null || attachedImageUri == null)) {
+                if (isLiveTurn || (currentSettings.autoSpeak && (fromVoice || action != null || attachedImageUri == null))) {
                     speakText(finalReply)
                 } else {
                     _coreState.value = MayaCoreState.IDLE
@@ -454,6 +543,37 @@ class MayaViewModel(application: Application) : AndroidViewModel(application) {
 
     fun setSpeechPitch(pitch: Float) {
         viewModelScope.launch { preferences.setSpeechPitch(pitch) }
+    }
+
+    fun setVoicePreset(preset: MayaVoicePreset) {
+        viewModelScope.launch {
+            preferences.setVoicePreset(preset)
+            val sample = when (settings.value.language) {
+                MayaLanguage.HINDI -> "नमस्ते! मेरी आवाज़ अब ${preset.displayName} मोड में है।"
+                MayaLanguage.ENGLISH -> "Hi! My voice is now set to ${preset.displayName}."
+                MayaLanguage.HINGLISH -> "Namaste! Meri aawaaz ab ${preset.displayName} mode mein hai."
+            }
+            voiceEngine.speak(
+                text = sample,
+                localeTag = settings.value.language.speechLocale,
+                speechRate = preset.defaultRate,
+                pitch = preset.defaultPitch,
+                preferFemale = preset != MayaVoicePreset.CRISP_PRO
+            )
+        }
+    }
+
+    fun setWakeWordEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            preferences.setWakeWordEnabled(enabled)
+            if (enabled) {
+                MayaWakeService.start(getApplication())
+                _statusBanner.value = "Wake Word ON: Say \"Maya\" anytime to activate"
+            } else {
+                MayaWakeService.stop(getApplication())
+                _statusBanner.value = "Background Wake Word turned OFF"
+            }
+        }
     }
 
     fun setCustomApiKey(apiKey: String) {

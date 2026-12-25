@@ -1,8 +1,11 @@
 package com.example
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.os.Build
 import android.os.Bundle
+import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -16,13 +19,14 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,6 +41,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.core.configureAppCheck
 import com.example.data.preferences.MayaLanguage
+import com.example.system.MayaWakeService
 import com.example.ui.components.MayaFloatingBottomNav
 import com.example.ui.components.MayaStatusBanner
 import com.example.ui.components.MayaTab
@@ -50,24 +55,54 @@ import com.example.viewmodel.MayaCoreState
 import com.example.viewmodel.MayaViewModel
 
 class MainActivity : ComponentActivity() {
+    private var wakeTriggerCounter = mutableIntStateOf(0)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
         // Configure Firebase App Check with launch intent before any UI, ViewModels, or Firebase operations.
         configureAppCheck(this, intent)
 
+        configureLockScreenWake()
         enableEdgeToEdge()
+
+        if (intent?.getBooleanExtra(MayaWakeService.EXTRA_WAKE_TRIGGER, false) == true) {
+            wakeTriggerCounter.intValue += 1
+        }
 
         setContent {
             MayaTheme {
-                MayaAppShell()
+                MayaAppShell(wakeTriggerCount = wakeTriggerCounter.intValue)
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        if (intent.getBooleanExtra(MayaWakeService.EXTRA_WAKE_TRIGGER, false)) {
+            configureLockScreenWake()
+            wakeTriggerCounter.intValue += 1
+        }
+    }
+
+    private fun configureLockScreenWake() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+            setShowWhenLocked(true)
+            setTurnScreenOn(true)
+        } else {
+            @Suppress("DEPRECATION")
+            window.addFlags(
+                WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                    WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+            )
         }
     }
 }
 
 @Composable
 private fun MayaAppShell(
+    wakeTriggerCount: Int,
     viewModel: MayaViewModel = viewModel()
 ) {
     val context = LocalContext.current
@@ -80,6 +115,9 @@ private fun MayaAppShell(
     val settings by viewModel.settings.collectAsStateWithLifecycle()
     val isListening by viewModel.isListening.collectAsStateWithLifecycle()
     val isSpeaking by viewModel.isSpeaking.collectAsStateWithLifecycle()
+    val isLiveTalkActive by viewModel.isLiveTalkActive.collectAsStateWithLifecycle()
+    val liveTalkTurns by viewModel.liveTalkTurns.collectAsStateWithLifecycle()
+    val selectedVoiceLabel by viewModel.selectedVoiceLabel.collectAsStateWithLifecycle()
     val partialTranscript by viewModel.partialTranscript.collectAsStateWithLifecycle()
     val latestTranscript by viewModel.latestTranscript.collectAsStateWithLifecycle()
     val latestReply by viewModel.latestReply.collectAsStateWithLifecycle()
@@ -99,23 +137,72 @@ private fun MayaAppShell(
         )
     }
 
+    var pendingWakeEnable by remember { mutableStateOf(false) }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { _ ->
+        if (pendingWakeEnable) {
+            pendingWakeEnable = false
+            viewModel.setWakeWordEnabled(true)
+        }
+    }
+
     val micPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { granted ->
         hasMicPermission = granted
         if (granted) {
-            viewModel.startVoiceListening()
+            if (pendingWakeEnable) {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+                    PackageManager.PERMISSION_GRANTED
+                ) {
+                    notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                } else {
+                    pendingWakeEnable = false
+                    viewModel.setWakeWordEnabled(true)
+                }
+            } else {
+                viewModel.startVoiceListening()
+            }
+        } else {
+            pendingWakeEnable = false
         }
     }
 
-    DisposableEffect(lifecycleOwner) {
+    // Automatically activate Live Talk when woken up by saying "Maya"
+    LaunchedEffect(wakeTriggerCount) {
+        if (wakeTriggerCount > 0) {
+            currentTab = MayaTab.CORE
+            if (hasMicPermission) {
+                viewModel.handleWakeTrigger()
+            } else {
+                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+            }
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, settings.wakeWordEnabled, isLiveTalkActive) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                viewModel.refreshTelemetry()
-                hasMicPermission = ContextCompat.checkSelfPermission(
-                    context,
-                    Manifest.permission.RECORD_AUDIO
-                ) == PackageManager.PERMISSION_GRANTED
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> {
+                    viewModel.refreshTelemetry()
+                    hasMicPermission = ContextCompat.checkSelfPermission(
+                        context,
+                        Manifest.permission.RECORD_AUDIO
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (isLiveTalkActive || isListening) {
+                        MayaWakeService.pause(context)
+                    }
+                }
+                Lifecycle.Event.ON_PAUSE -> {
+                    // Hand microphone back to background "Maya" wake service when user leaves app
+                    if (settings.wakeWordEnabled && hasMicPermission && !isLiveTalkActive) {
+                        MayaWakeService.resume(context)
+                    }
+                }
+                else -> Unit
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -129,10 +216,38 @@ private fun MayaAppShell(
 
     val onTriggerVoice: () -> Unit = {
         when {
+            isLiveTalkActive -> viewModel.stopLiveTalk()
             isListening -> viewModel.stopVoiceListening()
             isSpeaking -> viewModel.stopSpeaking()
             hasMicPermission -> viewModel.startVoiceListening()
             else -> micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    val onToggleLiveTalk: () -> Unit = {
+        if (isLiveTalkActive) {
+            viewModel.stopLiveTalk()
+        } else if (hasMicPermission) {
+            viewModel.startLiveTalk(withGreeting = true)
+        } else {
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    val onToggleWakeWord: (Boolean) -> Unit = { enable ->
+        if (!enable) {
+            viewModel.setWakeWordEnabled(false)
+        } else if (!hasMicPermission) {
+            pendingWakeEnable = true
+            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) !=
+            PackageManager.PERMISSION_GRANTED
+        ) {
+            pendingWakeEnable = true
+            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+        } else {
+            viewModel.setWakeWordEnabled(true)
         }
     }
 
@@ -175,6 +290,9 @@ private fun MayaAppShell(
                         coreState = coreState,
                         isListening = isListening,
                         isSpeaking = isSpeaking,
+                        isLiveTalkActive = isLiveTalkActive,
+                        liveTalkTurns = liveTalkTurns,
+                        wakeWordEnabled = settings.wakeWordEnabled,
                         hasMicPermission = hasMicPermission,
                         rmsLevel = rmsLevel,
                         partialTranscript = partialTranscript,
@@ -185,6 +303,8 @@ private fun MayaAppShell(
                         pendingTaskCount = tasks.count { !it.isDone },
                         telemetry = telemetry,
                         onOrbClick = onTriggerVoice,
+                        onToggleLiveTalk = onToggleLiveTalk,
+                        onToggleWakeWord = onToggleWakeWord,
                         onRequestMicPermission = {
                             micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
                         },
@@ -223,6 +343,7 @@ private fun MayaAppShell(
                         memories = memories,
                         tasks = tasks,
                         settings = settings,
+                        selectedVoiceLabel = selectedVoiceLabel,
                         telemetry = telemetry,
                         onAddMemory = viewModel::addMemory,
                         onDeleteMemory = viewModel::deleteMemory,
@@ -231,6 +352,8 @@ private fun MayaAppShell(
                         onDeleteTask = viewModel::deleteTask,
                         onSetLanguage = viewModel::setLanguage,
                         onSetPersona = viewModel::setPersona,
+                        onSetVoicePreset = viewModel::setVoicePreset,
+                        onSetWakeWordEnabled = onToggleWakeWord,
                         onSetAutoSpeak = viewModel::setAutoSpeak,
                         onSetSpeechRate = viewModel::setSpeechRate,
                         onSetSpeechPitch = viewModel::setSpeechPitch,

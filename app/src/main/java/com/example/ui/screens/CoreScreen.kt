@@ -23,11 +23,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
 import androidx.compose.material.icons.filled.BatteryChargingFull
 import androidx.compose.material.icons.filled.BatteryStd
+import androidx.compose.material.icons.filled.CallEnd
 import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.GraphicEq
+import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Mic
 import androidx.compose.material.icons.filled.Psychology
+import androidx.compose.material.icons.filled.RecordVoiceOver
 import androidx.compose.material.icons.filled.Stop
 import androidx.compose.material.icons.filled.VolumeUp
 import androidx.compose.material.icons.filled.Wifi
@@ -38,6 +41,8 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -73,6 +78,9 @@ fun CoreScreen(
     coreState: MayaCoreState,
     isListening: Boolean,
     isSpeaking: Boolean,
+    isLiveTalkActive: Boolean,
+    liveTalkTurns: Int,
+    wakeWordEnabled: Boolean,
     hasMicPermission: Boolean,
     rmsLevel: Float,
     partialTranscript: String,
@@ -83,6 +91,8 @@ fun CoreScreen(
     pendingTaskCount: Int,
     telemetry: DeviceTelemetry,
     onOrbClick: () -> Unit,
+    onToggleLiveTalk: () -> Unit,
+    onToggleWakeWord: (Boolean) -> Unit,
     onRequestMicPermission: () -> Unit,
     onStopSpeaking: () -> Unit,
     onSpeakLatest: () -> Unit,
@@ -188,18 +198,99 @@ fun CoreScreen(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(
-                text = when (coreState) {
-                    MayaCoreState.LISTENING -> stringResource(R.string.tap_to_stop)
-                    MayaCoreState.THINKING -> "Processing neural stream…"
-                    MayaCoreState.SPEAKING -> "Maya is speaking…"
-                    MayaCoreState.EXECUTING -> "Executing Android action…"
+                text = when {
+                    isLiveTalkActive && isListening -> "LIVE TALK · Listening to you…"
+                    isLiveTalkActive && isSpeaking -> "LIVE TALK · Maya is speaking…"
+                    isLiveTalkActive && coreState == MayaCoreState.THINKING -> "LIVE TALK · Thinking…"
+                    coreState == MayaCoreState.LISTENING -> stringResource(R.string.tap_to_stop)
+                    coreState == MayaCoreState.THINKING -> "Processing neural stream…"
+                    coreState == MayaCoreState.SPEAKING -> "Maya is speaking…"
+                    coreState == MayaCoreState.EXECUTING -> "Executing Android action…"
                     else -> stringResource(R.string.tap_to_speak)
                 },
                 style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.primary
+                color = if (isLiveTalkActive) NeuralEmerald else MaterialTheme.colorScheme.primary
             )
 
             Spacer(modifier = Modifier.height(14.dp))
+
+            // Primary Live Talk + Wake Word Control Strip
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Button(
+                    onClick = onToggleLiveTalk,
+                    shape = RoundedCornerShape(16.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (isLiveTalkActive) NeuralAmber else NeuralEmerald,
+                        contentColor = MaterialTheme.colorScheme.onPrimary
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(50.dp)
+                        .testTag("live_talk_button")
+                ) {
+                    Icon(
+                        imageVector = if (isLiveTalkActive) Icons.Filled.CallEnd else Icons.Filled.RecordVoiceOver,
+                        contentDescription = null,
+                        modifier = Modifier.size(19.dp)
+                    )
+                    Spacer(modifier = Modifier.width(7.dp))
+                    Text(
+                        text = if (isLiveTalkActive) "End Live ($liveTalkTurns)" else "Live Talk",
+                        style = MaterialTheme.typography.labelLarge,
+                        maxLines = 1
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Hands-Free "Say Maya" Wake Word Card
+            Surface(
+                color = if (wakeWordEnabled) NeuralCyan.copy(alpha = 0.12f) else MaterialTheme.colorScheme.surfaceContainer,
+                border = BorderStroke(1.dp, if (wakeWordEnabled) NeuralCyan.copy(alpha = 0.6f) else HudHairline),
+                shape = RoundedCornerShape(16.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Filled.Hearing,
+                        contentDescription = null,
+                        tint = if (wakeWordEnabled) NeuralCyan else MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = if (wakeWordEnabled) "Wake Word Active · \"Maya\"" else "Hands-Free Wake Word",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "Say \"Maya\" on home screen or screen off",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    Switch(
+                        checked = wakeWordEnabled,
+                        onCheckedChange = onToggleWakeWord,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+                            checkedTrackColor = NeuralCyan
+                        ),
+                        modifier = Modifier.testTag("wake_word_switch")
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
 
             // Primary Voice Action Row
             if (!hasMicPermission) {
